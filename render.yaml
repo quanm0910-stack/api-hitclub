@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: hitclub-hu-md5-v5-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn --workers 1 --timeout 90 app:app --bind 0.0.0.0:$PORT
+    envVars:
+      - key: HITCLUB_HU_UPSTREAM
+        value: https://apihitclubhihi.onrender.com/api/hitclub/hu
+      - key: HITCLUB_MD5_UPSTREAM
+        value: https://apihitclubhihi.onrender.com/api/hitclub/md5
+      - key: TX_CACHE_TTL
+        value: "5"
+      - key: TX_TARGET_SESSIONS
+        value: "400"
