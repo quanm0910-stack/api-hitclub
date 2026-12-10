@@ -19,7 +19,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, request
 
 from thuattoanv2 import (
     MoHinh,
@@ -107,7 +107,7 @@ def handle_error(e: Exception):
     if not isinstance(code, int):
         code = 500
     log.exception("Unhandled error: %s", e)
-    return _json_response({"success": False, "error": str(e), "code": code}, status=code)
+    return _json_response({"success": False, "error": "Internal Server Error", "code": code}, status=code)
 
 
 def _json_response(data: Any, status: int = 200) -> Response:
@@ -320,7 +320,7 @@ def _fetch_channel(channel: str, force: bool = False) -> Tuple[Optional[List[Dic
         return slot["rows"], "cache"
 
     if not upstream:
-        return None, f"error: upstream cho '{channel}' chưa được cấu hình"
+        return None, "missing_config"
 
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -331,7 +331,6 @@ def _fetch_channel(channel: str, force: bool = False) -> Tuple[Optional[List[Dic
             BEARER_TOKEN if BEARER_TOKEN.lower().startswith("bearer ") else f"Bearer {BEARER_TOKEN}"
         )
 
-    last_err = None
     for attempt in range(1, HTTP_RETRIES + 1):
         try:
             resp = requests.get(upstream, headers=headers, timeout=HTTP_TIMEOUT)
@@ -339,7 +338,6 @@ def _fetch_channel(channel: str, force: bool = False) -> Tuple[Optional[List[Dic
             payload = resp.json()
             rows = _extract_upstream_rows(payload)
             if not rows:
-                last_err = f"Không trích xuất được dữ liệu phiên hợp lệ từ upstream {channel}"
                 break
 
             if len(rows) > TARGET_SESSIONS:
@@ -349,15 +347,14 @@ def _fetch_channel(channel: str, force: bool = False) -> Tuple[Optional[List[Dic
             slot["ts"] = now
             return rows, "fresh"
         except Exception as exc:
-            last_err = f"{type(exc).__name__}: {exc}"
-            log.warning("[%s] Fetch attempt %d/%d failed: %s", channel, attempt, HTTP_RETRIES, last_err)
+            log.warning("[%s] Fetch attempt %d/%d failed: %s", channel, attempt, HTTP_RETRIES, type(exc).__name__)
             if attempt < HTTP_RETRIES:
                 time.sleep(0.5 * attempt)
 
     if slot["rows"] is not None:
         return slot["rows"], "stale"
 
-    return None, f"error: {last_err}"
+    return None, "unavailable"
 
 
 # ═══════════════════════════════════════════════════════
@@ -566,10 +563,6 @@ def home():
         {
             "status": "online",
             "algorithm": "v5-bma-kiem-dinh",
-            "upstreams": {
-                "hu": HU_UPSTREAM,
-                "md5": MD5_UPSTREAM,
-            },
             "endpoints": {
                 "hu": ["/api/hu", "/api/hu/thongke", "/api/hu/history"],
                 "md5": ["/api/md5", "/api/md5/thongke", "/api/md5/history"],
@@ -612,5 +605,5 @@ def api_md5_history():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 5000))
-    log.info("Starting HitClub v5 API on port %d (hu=%s, md5=%s)", port, HU_UPSTREAM, MD5_UPSTREAM)
+    log.info("Starting HitClub v5 API on port %d", port)
     app.run(host="0.0.0.0", port=port, debug=False)
